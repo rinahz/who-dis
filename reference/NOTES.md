@@ -63,3 +63,14 @@ run-output/
 - Do mid-task messages (`environment/events/`, `inbox`) work?
 - Can the agent reach the model with `network_mode = "no-network"`?
 - Do files in `/app/output/` come back in the download?
+
+## 6. task.toml changes made by the generator (P3-3)
+
+`generator/make_variants.py` changes only these lines of Revenue Bench's `prep-cfo-meeting-brief/task.toml` (commit `12742c0`):
+
+- `[task] name`: `revenuebench/prep-cfo-meeting-brief` → `wrong-account/<task_id>` (each task needs its own name).
+- `[verifier] network_mode`: `allowlist` → `no-network`, and `allowed_hosts = ["api.portkey.ai"]` removed (our grader calls no model).
+- `[verifier.env]` removed (PORTKEY / JUDGE keys for the LLM judge).
+- The agent's `network_mode = "no-network"` is left unchanged until P1-3 shows whether it blocks model calls.
+
+The generator also drops `solution/`, the published `tests/` and the task `README.md`. It writes our `tests/` (`grade.py`, `test.sh`, `canaries.json`) and adds one transcript to `environment/evidence/` for each trap task.
