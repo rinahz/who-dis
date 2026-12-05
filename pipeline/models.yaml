@@ -1,0 +1,16 @@
+# Hosted on Modal (workspace mqiu90, environment main).
+# name   = Modal model name (run_all.py adds the "openai/" prefix for litellm)
+# secret = Valkyrie secret holding that model's base URL (service URL + /v1)
+# The API key is always the Valkyrie secret modal-model-key, passed as OPENAI_API_KEY.
+
+- name: moonshotai/Kimi-K3.1-Pro
+  base_url: https://mqiu90--ep-kimi-k3-1-pro-server.us-west.modal.direct/v1
+  secret: kimi-base-url
+
+- name: zai-org/GLM-5.4
+  base_url: https://mqiu90--ep-glm-5-4-server.us-west.modal.direct/v1
+  secret: glm-base-url
+
+- name: deepseek-ai/DeepSeek-V4.1-Flash-1017
+  base_url: https://mqiu90--ep-deepseek-v4-1-flash-1017-server.us-west.modal.direct/v1
+  secret: deepseek-base-url
