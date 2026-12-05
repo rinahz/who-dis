@@ -56,7 +56,8 @@ NUMERIC_FIELDS = {"amount", "probability"}
 # When the real names are known, add them here -- nothing else should change.
 # ---------------------------------------------------------------------------
 FIELD_ALIASES = {
-    "id": ["id", "deal_id", "dealid", "code", "reference", "ref", "number"],
+    "id": ["id", "deal_id", "dealid", "contact_id", "contactid",
+           "code", "reference", "ref", "number"],
     "account_id": ["account_id", "accountid", "account", "customer_id"],
     "name": ["name", "title", "deal_name", "opportunity"],
     "description": ["description", "desc", "notes", "summary", "details"],
