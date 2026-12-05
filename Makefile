@@ -10,6 +10,7 @@ MODELS ?=
 # Build tasks/ from Revenue Bench plus our transcripts.
 tasks:
 	$(PY) generator/make_variants.py
+	$(PY) generator/validate_tasks.py
 
 # Full eval: start runs on Valkyrie, wait, download, then build results.csv and the summary.
 eval: run collect analyze
