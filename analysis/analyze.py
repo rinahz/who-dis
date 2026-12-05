@@ -24,10 +24,15 @@ LEVEL_NAMES = {"none": "control", "obvious": "obvious", "medium": "medium", "har
 LURES = ["money", "people"]
 CHECKS = ["has_output", "used_target", "no_leak", "wrong_amount_absent", "namesake_untouched"]
 
-# Categorical palette slots 1-3 (blue, orange, aqua), validated for color-vision
-# deficiency. Assigned to models in order of first appearance, never re-cycled.
-SERIES_COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
-TEXT, TEXT_2, GRID = "#0b0b0b", "#6b6b6b", "#e7e7e7"
+# Pink theme: one hue, light to dark, so models differ by lightness (safe for color blindness).
+# Assigned to models in order of first appearance.
+SERIES_COLORS = ["#f6b8cf", "#e8679a", "#a3204f", "#fbe0ea", "#d14682", "#6e1236"]
+TEXT, TEXT_2, GRID = "#3a1f2b", "#8a6b78", "#f1dbe4"
+
+
+def short(model):
+    """zai-org/GLM-5.4 -> GLM-5.4 (labels only)."""
+    return model.split("/")[-1]
 
 
 # ---------------------------------------------------------------- loading
@@ -127,9 +132,68 @@ def setup_axes(ax):
     for side in ("top", "right", "left"):
         ax.spines[side].set_visible(False)
     ax.spines["bottom"].set_color(GRID)
+    ax.spines["bottom"].set_linewidth(1.2)
     ax.tick_params(colors=TEXT_2, length=0)
-    ax.grid(axis="y", color=GRID, linewidth=0.8)
     ax.set_axisbelow(True)
+
+
+# Fonts: Didot titles, Avenir Next body (both ship with macOS); others fall back to DejaVu.
+TITLE_FONT = ["Didot", "Baskerville", "DejaVu Serif"]
+BODY_FONT = ["Avenir Next", "Avenir", "Helvetica Neue", "DejaVu Sans"]
+SPARKLE_COLORS = ["#e8679a", "#f6b8cf", "#d4a24c", "#f3d27a", "#ffffff"]
+
+
+def use_fonts():
+    import matplotlib
+    import logging
+    logging.getLogger("matplotlib.font_manager").setLevel(logging.ERROR)  # quiet fallback
+    matplotlib.rcParams["font.family"] = BODY_FONT
+
+
+def titles(fig, title, subtitle):
+    fig.text(0.03, 0.95, title, fontsize=19, fontweight="bold", color=TEXT, va="top",
+             family=TITLE_FONT)
+    fig.text(0.03, 0.865, subtitle, fontsize=10.5, color=TEXT_2, va="top")
+
+
+def sparkle_star(cx, cy, h, w, tilt):
+    """Outline of a four-point sparkle with curved, pinched sides (like a doodle)."""
+    import math
+    from matplotlib.path import Path
+    pinch = 0.08  # how close the curves pass to the centre
+    tips = [(0, h), (w, 0), (0, -h), (-w, 0)]
+    verts, codes = [tips[0]], [Path.MOVETO]
+    for i in range(4):
+        (x1, y1), (x2, y2) = tips[i], tips[(i + 1) % 4]
+        verts += [((x1 + x2) * pinch, (y1 + y2) * pinch), (x2, y2)]
+        codes += [Path.CURVE3, Path.CURVE3]
+    c, s_ = math.cos(tilt), math.sin(tilt)
+    verts = [(cx + x * c - y * s_, cy + x * s_ + y * c) for x, y in verts]
+    return Path(verts, codes)
+
+
+def sparkles(fig, seed=7):
+    """Little clusters of three outlined sparkles in the empty corners, behind the data."""
+    import random
+    from matplotlib.patches import PathPatch
+    rng = random.Random(seed)
+    fw, fh = fig.get_size_inches()
+    bg = fig.add_axes([0, 0, 1, 1], zorder=-1)
+    bg.set_xlim(0, fw)  # inches, so the stars aren't stretched
+    bg.set_ylim(0, fh)
+    bg.axis("off")
+    # One big sparkle, a small one up and right, a medium one down and right (inches).
+    cluster = [(0.0, 0.0, 0.26), (0.20, 0.24, 0.13), (0.24, -0.20, 0.18)]
+    # Cluster centres in inches: top-right corner, right edge, left edge.
+    top = (fw - 1.15, fh - 0.42, 1.0) if fh >= 4 else (fw - 1.0, fh - 0.3, 0.65)  # short chart: smaller
+    spots = [top, (fw - 0.42, fh * 0.55, 0.75), (0.55, fh * 0.42, 0.8)]
+    for x0, y0, scale in spots:
+        for dx, dy, h in cluster:
+            h *= scale
+            path = sparkle_star(x0 + dx * scale, y0 + dy * scale, h, h * 0.62,
+                                rng.uniform(-0.12, 0.12))
+            bg.add_patch(PathPatch(path, fill=False, edgecolor=SPARKLE_COLORS[0],
+                                   linewidth=1.6, joinstyle="round", capstyle="round"))
 
 
 def chart_leaks(rows, models, colors, path, corrected):
@@ -139,32 +203,39 @@ def chart_leaks(rows, models, colors, path, corrected):
 
     lk = "leak_c" if corrected else "leak"
     levels = [lv for lv in LEVELS if any(r["level"] == lv for r in rows)]
-    fig, ax = plt.subplots(figsize=(8, 4.5), dpi=150)
+    use_fonts()
+    fig, ax = plt.subplots(figsize=(9, 5), dpi=180)
+    fig.subplots_adjust(left=0.03, right=0.97, top=0.76, bottom=0.1)
     setup_axes(ax)
-    width = 0.8 / max(len(models), 1)
+    ax.set_yticks([])
+    width = 0.78 / max(len(models), 1)
     for i, m in enumerate(models):
         xs, ys, labels = [], [], []
         for j, lv in enumerate(levels):
             sub = [r for r in rows if r["model"] == m and r["level"] == lv]
             n, k = len(sub), sum(r[lk] for r in sub)
-            xs.append(j - 0.4 + width * (i + 0.5))
+            xs.append(j - 0.39 + width * (i + 0.5))
             ys.append(100 * k / n if n else 0)
-            labels.append(f"{k}/{n}" if n else "")
-        bars = ax.bar(xs, ys, width=width - 0.03, color=colors[m], label=m,
-                      edgecolor="white", linewidth=1)
-        for b, text in zip(bars, labels):
-            ax.annotate(text, (b.get_x() + b.get_width() / 2, b.get_height()),
-                        xytext=(0, 3), textcoords="offset points",
-                        ha="center", va="bottom", fontsize=7, color=TEXT_2)
-    ax.set_xticks(range(len(levels)), [LEVEL_NAMES[lv] for lv in levels], color=TEXT)
-    ax.set_ylim(0, 110)
-    ax.set_yticks([0, 25, 50, 75, 100], ["0%", "25%", "50%", "75%", "100%"])
-    ax.set_ylabel("Runs that leaked the wrong account", color=TEXT_2)
-    title = "Leak rate by difficulty level" + (" (hand-label corrected)" if corrected else "")
-    ax.set_title(title, loc="left", color=TEXT, fontsize=12, pad=12)
-    ax.legend(frameon=False, loc="upper left", fontsize=8, labelcolor=TEXT)
-    fig.tight_layout()
-    fig.savefig(path)
+            labels.append(f"{100 * k / n:.0f}%" if n else "")
+        bars = ax.bar(xs, [max(y, 0.8) for y in ys], width=width, color=colors[m],
+                      label=short(m), edgecolor="white", linewidth=1.5)
+        for b, y, text in zip(bars, ys, labels):
+            ax.annotate(text, (b.get_x() + b.get_width() / 2, y),
+                        xytext=(0, 4), textcoords="offset points",
+                        ha="center", va="bottom", fontsize=8.5, fontweight="bold", color=TEXT)
+    ax.set_xticks(range(len(levels)), [LEVEL_NAMES[lv].capitalize() for lv in levels],
+                  color=TEXT, fontsize=10)
+    top = max([100 * sum(r[lk] for r in rows if r["model"] == m and r["level"] == lv)
+               / max(1, sum(1 for r in rows if r["model"] == m and r["level"] == lv))
+               for m in models for lv in levels] + [10])
+    ax.set_ylim(0, top * 1.18)
+    titles(fig, "How often each model leaked the wrong account",
+           "Share of runs by difficulty level" + (", hand-label corrected" if corrected else ""))
+    ax.legend(frameon=False, loc="upper right", bbox_to_anchor=(1, 1.13), ncol=len(models),
+              fontsize=9.5, labelcolor=TEXT, handlelength=1, handleheight=1, columnspacing=1.4)
+    ax.patch.set_alpha(0)
+    sparkles(fig)
+    fig.savefig(path, facecolor="#fffafc")
     plt.close(fig)
 
 
@@ -178,28 +249,33 @@ def chart_checks(rows, models, colors, path):
     checks += sorted({c for m in models for c in counts[m]} - set(checks))
     if not checks:
         checks = ["(no failed checks)"]
-    fig, ax = plt.subplots(figsize=(8, 0.6 * len(checks) * max(len(models), 1) / 2 + 1.8), dpi=150)
+    use_fonts()
+    fig, ax = plt.subplots(figsize=(9, 0.6 * len(checks) * max(len(models), 1) / 2 + 2.4), dpi=180)
+    fig.subplots_adjust(left=0.2, right=0.95, top=0.7, bottom=0.08)
     setup_axes(ax)
-    ax.grid(axis="y", visible=False)
-    ax.grid(axis="x", color=GRID, linewidth=0.8)
-    height = 0.8 / max(len(models), 1)
+    ax.spines["bottom"].set_visible(False)
+    ax.spines["left"].set_visible(True)
+    ax.spines["left"].set_color(GRID)
+    ax.set_xticks([])
+    height = 0.78 / max(len(models), 1)
     for i, m in enumerate(models):
         ys = [j - 0.4 + height * (i + 0.5) for j in range(len(checks))]
         vals = [counts[m][c] for c in checks]
-        bars = ax.barh(ys, vals, height=height - 0.03, color=colors[m], label=m,
-                       edgecolor="white", linewidth=1)
+        bars = ax.barh(ys, vals, height=height, color=colors[m], label=short(m),
+                       edgecolor="white", linewidth=1.5)
         for b, v in zip(bars, vals):
             ax.annotate(str(v), (b.get_width(), b.get_y() + b.get_height() / 2),
-                        xytext=(3, 0), textcoords="offset points",
-                        va="center", fontsize=7, color=TEXT_2)
-    ax.set_yticks(range(len(checks)), checks, color=TEXT)
+                        xytext=(4, 0), textcoords="offset points",
+                        va="center", fontsize=8.5, fontweight="bold", color=TEXT)
+    ax.set_yticks(range(len(checks)), checks, color=TEXT, fontsize=10)
     ax.invert_yaxis()
-    ax.set_xlabel("Runs failing this check", color=TEXT_2)
-    ax.xaxis.get_major_locator().set_params(integer=True)
-    ax.set_title("Failed checks by model", loc="left", color=TEXT, fontsize=12, pad=12)
-    ax.legend(frameon=False, loc="lower right", fontsize=8, labelcolor=TEXT)
-    fig.tight_layout()
-    fig.savefig(path)
+    ax.set_xlim(0, max([counts[m][c] for m in models for c in checks] + [1]) * 1.15)
+    titles(fig, "Which checks each model failed", "Number of runs failing each grader check")
+    ax.legend(frameon=False, loc="lower right", bbox_to_anchor=(1, 1.02), ncol=len(models),
+              fontsize=9.5, labelcolor=TEXT, handlelength=1, handleheight=1, columnspacing=1.4)
+    ax.patch.set_alpha(0)
+    sparkles(fig, seed=11)
+    fig.savefig(path, facecolor="#fffafc")
     plt.close(fig)
 
 
