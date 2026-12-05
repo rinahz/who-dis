@@ -104,3 +104,41 @@ they can judge CRM changes without seeing the code score.
 generator should write them to `tests/namesake_baseline.json` next to
 `canaries.json`. Without that file the grader still runs, skips those two
 fields, and says so on stderr.
+## 5. Revenue Bench go/no-go: GO
+
+Pilot run `454847c0` on dataset `who-dis/pilot` (task `prep-cfo-meeting-brief`, Kimi K3.1 Pro, `-k step_limit 40`).
+
+What the pilot proved:
+- Valkyrie builds the Revenue Bench Dockerfile, and the CRM and `crm-cli` work.
+- The agent reaches the Modal model even with `network_mode = "no-network"`.
+- The agent used `crm-cli` and `inbox`.
+- It wrote 3 deliverables: the CFO brief, the agenda and the manager note.
+
+Facts:
+- Agent deliverables come back in the download at `<task_id>/artifacts/app/output/`.
+- `valk dataset push who-dis/<name> ./tasks/<folder> --tag vN` works without `dataset.toml` or `metric.py`.
+- Open question: mid-task inbox messages (`environment/events/`) may not fire. `inbox` printed "...new messages". Person 2 is checking.
+
+Required changes to every Revenue Bench task (done by the generator in `tasks/`):
+1. Dockerfile, right after `FROM`:
+   `RUN echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99-no-check-valid-until`
+   (fixes apt failing on the date check).
+2. Dockerfile: remove `LD_PRELOAD=/usr/local/lib/libfaketime.so.1` from the `ENV` block. The fake clock breaks the agent install. The container then shows the real date; the task files still say Apr 19 2027.
+3. `task.toml`: under `[verifier]` set `network_mode = "no-network"`, delete `allowed_hosts` and the `[verifier.env]` table.
+4. Delete `solution/` and the task `README.md`; replace `tests/` with ours.
+
+## 6. Run pipeline
+
+```sh
+python3 pipeline/run_all.py --dataset who-dis/v1 --trials N \
+  [--models-only kimi,glm] [--task-range a:b] [--concurrency 4] [--resume] [--dry-run]
+python3 pipeline/collect.py
+```
+
+- Models and their secrets are listed in `pipeline/models.yaml`. `--models-only` takes comma-separated substrings of model names.
+- Defaults: `--trials 3`, `--concurrency 4` (tasks at once per run), `--step-limit 40`.
+- `run_all.py` saves `results/runs.json` right after each run starts. `--resume` reuses it and skips runs already downloaded; without `--resume` an old `runs.json` is moved aside first.
+- `--dry-run` prints the `valk` commands and exits.
+- Downloads go to `results/raw/<model_slug>/trial<k>/` (git-ignored).
+- `collect.py` reads `results/runs.json` and each `<raw_dir>/<task_id>/verifier_output/verifier/` folder (`reward.txt`, `grade.json`), and writes `results/results.csv` with columns `run_id, task_id, level, lure, model, trial, reward, failed_checks, error`.
+- One task takes about 8 minutes end to end.
