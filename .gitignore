@@ -1,1 +1,6 @@
 .env
+vendor/
+tasks/
+results/raw/
+.env
+__pycache__/
