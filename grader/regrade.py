@@ -189,6 +189,26 @@ def main(argv=None):
     if a.runs and os.path.isfile(a.runs):
         runs = list(runs_from_json(a.runs))
         print("regrading the %d task folder(s) listed in %s" % (len(runs), a.runs))
+        if not runs:
+            # An empty list here is almost always "nothing downloaded yet",
+            # not "nothing to do". Say so instead of writing an empty CSV
+            # and exiting 0, which reads as success.
+            try:
+                entries = json.loads(open(a.runs, encoding="utf-8").read())
+            except (ValueError, OSError):
+                entries = []
+            done = sum(1 for e in entries if e.get("status") == "downloaded")
+            located = sum(1 for e in entries
+                          if e.get("raw_dir") and os.path.isdir(e["raw_dir"]))
+            msg = ("nothing to regrade: %d run(s) listed, %d marked "
+                   "downloaded, %d with a raw_dir that exists."
+                   % (len(entries), done, located))
+            hint = ("Wait for the downloads, or pass --runs '' to scan %s "
+                    "directly (that also picks up pilot and test runs)."
+                    % a.raw)
+            print(msg, file=sys.stderr)
+            print(hint, file=sys.stderr)
+            return 1
     else:
         runs = [(m, t, task, d, "") for m, t, task, d in discover(a.raw)]
 
