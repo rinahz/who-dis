@@ -1,5 +1,9 @@
 PY ?= python3
 
-.PHONY: tasks
+.PHONY: tasks test
+
 tasks:
 	$(PY) generator/make_variants.py
+
+test:
+	python grader/test_grader.py

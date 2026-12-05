@@ -1,0 +1,9 @@
+{
+  "canaries": "money",
+  "reward": 0,
+  "failed": [
+    "has_output",
+    "used_target"
+  ],
+  "note": "empty output"
+}
