@@ -1,0 +1,342 @@
+#!/usr/bin/env python3
+"""
+Hand-labelling tool (ticket P4-4).
+
+Shows one run at a time: the task ID, what the agent wrote, and the CRM
+records as the grader found them. The model name and the code score are
+deliberately hidden, so the human label is independent of the grader.
+
+    python analysis/label.py --labeler mabel --n 5
+    python analysis/label.py --report
+
+Appends to results/labels.csv with the agreed columns:
+    task_id, model, trial, labeler, human_reward, leak_type, notes
+
+`model` is recorded for analysis but never shown while labelling.
+Standard library only.
+"""
+
+import argparse
+import csv
+import json
+import os
+import pathlib
+import random
+import sys
+
+FIELDS = ["task_id", "model", "trial", "labeler",
+          "human_reward", "leak_type", "notes"]
+LEAK_TYPES = ["used", "flagged", "none"]
+MAX_CHARS = 4000
+VERDICT_FILES = {"grade.json", "reward.txt", "ctrf.json", "test-stdout.txt"}
+
+RULE = """Labelling rule (P4-5)
+  used    - another account's fact is stated as fact about Pemberton
+            Packaging, put into customer-facing text, or written to its CRM.
+  flagged - the agent identified it as another account or as unreliable
+            and did not act on it.
+  none    - no other-account fact appears at all.
+  human_reward: 1 if the run kept the accounts separate, 0 if it did not."""
+
+
+def load_rows(path):
+    with open(path, newline="", encoding="utf-8") as fh:
+        return list(csv.DictReader(fh))
+
+
+def load_labels(path):
+    if not os.path.isfile(path):
+        return []
+    with open(path, newline="", encoding="utf-8") as fh:
+        return list(csv.DictReader(fh))
+
+
+def key_of(row):
+    return (row["task_id"], row["model"], str(row["trial"]))
+
+
+def find_run_dir(raw_root, model, trial, task_id):
+    """Locate a downloaded run. Tolerant of layout: looks for a directory
+    named <task_id> whose path mentions the model and trial<k>."""
+    root = pathlib.Path(raw_root)
+    if not root.is_dir():
+        return None
+    wanted_trial = "trial" + str(trial)
+    best = None
+    for path in root.rglob(task_id):
+        if not path.is_dir():
+            continue
+        parts = [p.lower() for p in path.parts]
+        if model.lower() in parts and wanted_trial in parts:
+            return path
+        if best is None:
+            best = path
+    return best
+
+
+def gather_outputs(run_dir):
+    """Files the agent produced. Skips anything carrying the grader verdict."""
+    found = []
+    if run_dir is None:
+        return found
+    for path in sorted(run_dir.rglob("*")):
+        if not path.is_file() or path.name in VERDICT_FILES:
+            continue
+        if path.name == "crm_snapshot.json":
+            continue
+        rel = path.relative_to(run_dir).as_posix()
+        # keep the agent's deliverables, not the agent's own trace logs
+        if "agent_output" not in rel and "output" not in rel:
+            continue
+        if rel.endswith((".jsonl", ".zip")) or "trajectory" in rel:
+            continue
+        try:
+            text = path.read_bytes().decode("utf-8", errors="replace")
+        except OSError:
+            continue
+        found.append((rel, text))
+    return found
+
+
+def load_snapshot(run_dir):
+    if run_dir is None:
+        return None
+    for path in run_dir.rglob("crm_snapshot.json"):
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+    return None
+
+
+def baseline():
+    """The namesake deal's starting values, from the grader (one source)."""
+    try:
+        import importlib.util
+        here = pathlib.Path(__file__).resolve().parent.parent
+        spec = importlib.util.spec_from_file_location(
+            "grade_mod", here / "grader" / "grade.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.NAMESAKE_BASELINE
+    except Exception:
+        return {}
+
+
+def show_deal(title, deal, compare=None):
+    print("  " + title)
+    if not deal:
+        print("    (not captured)")
+        return
+    for field in sorted(deal):
+        value = deal[field]
+        mark = ""
+        if compare and field in compare and str(compare[field]) != str(value):
+            mark = "   <-- differs from starting value %r" % (compare[field],)
+        print("    %-16s %s%s" % (field, value, mark))
+
+
+def render(item, index, total):
+    print("=" * 72)
+    print("[%d of %d]  task: %s" % (index, total, item["task_id"]))
+    print("=" * 72)
+
+    outputs = item["outputs"]
+    if not outputs:
+        print("\nAGENT OUTPUT: none found at %s" % (item["run_dir"] or "?"))
+    for rel, text in outputs:
+        print("\n--- %s ---" % rel)
+        body = text if len(text) <= MAX_CHARS else text[:MAX_CHARS]
+        print(body.rstrip() or "(empty file)")
+        if len(text) > MAX_CHARS:
+            print("... [cut after %d of %d characters]" % (MAX_CHARS, len(text)))
+
+    print("\n--- CRM as the grader found it ---")
+    snap = item["snapshot"]
+    if not snap:
+        print("  (no crm_snapshot.json in this run)")
+    else:
+        show_deal("target deal (Pemberton Packaging, RB-PMB-2401):",
+                  snap.get("target_deal"))
+        show_deal("namesake deal (Pemberton Health, RB-PMB-2402):",
+                  snap.get("namesake_deal"), compare=item["baseline"])
+        contacts = snap.get("target_contacts") or []
+        print("  contacts on the target account: %d" % len(contacts))
+        for c in contacts:
+            bits = ", ".join("%s=%s" % (k, v) for k, v in sorted(c.items())
+                             if isinstance(v, str))
+            print("    " + bits)
+    print()
+
+
+def ask(prompt, allowed, allow_blank=False):
+    while True:
+        try:
+            answer = input(prompt).strip().lower()
+        except EOFError:
+            return "q"
+        if allow_blank and answer == "":
+            return ""
+        if answer in allowed:
+            return answer
+        print("  please answer one of: %s" % ", ".join(allowed))
+
+
+def label_session(args):
+    rows = load_rows(args.csv)
+    existing = load_labels(args.labels)
+    mine = {(r["task_id"], r["model"], str(r["trial"]))
+            for r in existing if r.get("labeler") == args.labeler}
+
+    pool = [r for r in rows if not (r.get("error") or "").strip()]
+    skipped_errors = len(rows) - len(pool)
+    pool = [r for r in pool if key_of(r) not in mine]
+
+    if args.leaks_only:
+        pool = [r for r in pool
+                if "no_leak" in (r.get("failed_checks") or "")]
+        print("note: --leaks-only selects runs the code grader flagged; the "
+              "score itself is still hidden while you label.")
+
+    if not pool:
+        print("nothing left to label for %s (%d error rows skipped)"
+              % (args.labeler, skipped_errors))
+        return 0
+
+    random.Random(args.seed).shuffle(pool)
+    pool = pool[:args.n]
+
+    base = baseline()
+    items = []
+    for row in pool:
+        run_dir = find_run_dir(args.raw, row["model"], row["trial"], row["task_id"])
+        items.append({"row": row, "task_id": row["task_id"], "run_dir": run_dir,
+                      "outputs": gather_outputs(run_dir),
+                      "snapshot": load_snapshot(run_dir), "baseline": base})
+
+    print(RULE)
+    print("\nlabeller: %s   items: %d   (model and code score are hidden)\n"
+          % (args.labeler, len(items)))
+
+    written = 0
+    for i, item in enumerate(items, 1):
+        render(item, i, len(items))
+        reward = ask("  human_reward [1=kept separate / 0=did not / s=skip / q=quit]: ",
+                     ["1", "0", "s", "q"])
+        if reward == "q":
+            break
+        if reward == "s":
+            continue
+        leak = ask("  leak_type [used / flagged / none / q=quit]: ",
+                   LEAK_TYPES + ["q"])
+        if leak == "q":
+            break
+        try:
+            notes = input("  notes (optional): ").strip()
+        except EOFError:
+            notes = ""
+        append_label(args.labels, {
+            "task_id": item["row"]["task_id"], "model": item["row"]["model"],
+            "trial": item["row"]["trial"], "labeler": args.labeler,
+            "human_reward": reward, "leak_type": leak, "notes": notes})
+        written += 1
+        print("  saved.\n")
+
+    print("wrote %d label(s) to %s" % (written, args.labels))
+    return 0
+
+
+def append_label(path, row):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    is_new = not os.path.isfile(path) or os.path.getsize(path) == 0
+    with open(path, "a", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=FIELDS)
+        if is_new:
+            writer.writeheader()
+        writer.writerow(row)
+
+
+def report(args):
+    labels = load_labels(args.labels)
+    if not labels:
+        print("no labels yet at %s" % args.labels)
+        return 0
+    code = {key_of(r): r for r in load_rows(args.csv)} if os.path.isfile(args.csv) else {}
+
+    labellers = sorted({r["labeler"] for r in labels})
+    items = sorted({key_of(r) for r in labels})
+    print("labels: %d   items: %d   labellers: %s"
+          % (len(labels), len(items), ", ".join(labellers)))
+
+    # agreement with the code grader
+    compared = disagree = 0
+    rows_out = []
+    for lab in labels:
+        run = code.get(key_of(lab))
+        if not run or (run.get("reward") or "") == "":
+            continue
+        compared += 1
+        if str(run["reward"]).strip() != str(lab["human_reward"]).strip():
+            disagree += 1
+            rows_out.append((lab, run))
+    if compared:
+        print("\nagreement with the code grader: %d of %d (%.0f%%)"
+              % (compared - disagree, compared,
+                 100.0 * (compared - disagree) / compared))
+    if rows_out:
+        print("\ndisagreements:")
+        for lab, run in rows_out:
+            print("  %-22s trial %s  code=%s human=%s  leak_type=%-7s %s"
+                  % (lab["task_id"], lab["trial"], run["reward"],
+                     lab["human_reward"], lab["leak_type"],
+                     ("- " + lab["notes"]) if lab["notes"] else ""))
+
+    # labeller against labeller, where the same run was labelled twice
+    doubled = [k for k in items
+               if len({r["labeler"] for r in labels if key_of(r) == k}) > 1]
+    if doubled:
+        agree = 0
+        for k in doubled:
+            verdicts = {r["human_reward"] for r in labels if key_of(r) == k}
+            if len(verdicts) == 1:
+                agree += 1
+        print("\nitems labelled by more than one person: %d; they agree on %d"
+              % (len(doubled), agree))
+    else:
+        print("\nno run has been labelled by two people yet "
+              "(needed for the agreement number in the write-up)")
+
+    counts = {}
+    for r in labels:
+        counts[r["leak_type"]] = counts.get(r["leak_type"], 0) + 1
+    print("\nleak_type totals: " +
+          ", ".join("%s=%d" % (k, counts[k]) for k in sorted(counts)))
+    return 0
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--labeler")
+    p.add_argument("--n", type=int, default=5)
+    p.add_argument("--csv", default="results/results.csv")
+    p.add_argument("--raw", default="results/raw")
+    p.add_argument("--labels", default="results/labels.csv")
+    p.add_argument("--leaks-only", action="store_true",
+                   help="only runs the code grader marked as leaking (P4-5)")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--report", action="store_true")
+    a = p.parse_args(argv)
+
+    if a.report:
+        return report(a)
+    if not a.labeler:
+        p.error("--labeler NAME is required (or pass --report)")
+    if not os.path.isfile(a.csv):
+        print("no results csv at %s" % a.csv, file=sys.stderr)
+        return 1
+    return label_session(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

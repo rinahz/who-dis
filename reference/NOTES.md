@@ -88,10 +88,16 @@ Open question for P1-3: is `crm-cli` on `PATH` in the **verifier** container?
 `test.sh` runs there, which may differ from the agent container. If it is not,
 the grader errors out with reward 0.
 
-Related to §3 above: if `/app/output/` does not come back in the download, the
-grader still works (it reads `/app/output` inside the sandbox at grade time),
-but we lose the ability to hand-label outputs afterwards — which P4-5 needs.
-Having `test.sh` copy `/app/output/` into `/logs/verifier/` would fix that.
+Related to §3 above: `/app/output/` did not come back in the tb2 download, and
+P4-5 cannot hand-label what does not come back. `test.sh` therefore copies
+`/app/output/.` into `/logs/verifier/agent_output/` after grading. The grader
+itself still reads `/app/output` directly, so the copy only affects what the
+download contains.
+
+`grade.py` also writes `/logs/verifier/crm_snapshot.json`: the target deal, the
+namesake deal and the target account's contacts, exactly as the grader read
+them, with no verdict in it. `analysis/label.py` shows that to labellers so
+they can judge CRM changes without seeing the code score.
 
 `namesake_untouched` compares the six fields given in the ticket. The starting
 `name` and `description` of `RB-PMB-2402` are not in the ticket, so the
