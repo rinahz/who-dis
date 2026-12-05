@@ -5,7 +5,11 @@ DATASET ?= who-dis/v1
 TRIALS ?= 3
 MODELS ?=
 
-.PHONY: eval run collect analyze test
+.PHONY: tasks eval run collect analyze test
+
+# Build tasks/ from Revenue Bench plus our transcripts.
+tasks:
+	$(PY) generator/make_variants.py
 
 # Full eval: start runs on Valkyrie, wait, download, then build results.csv and the summary.
 eval: run collect analyze

@@ -57,6 +57,81 @@ run-output/
 - `tb.json` shows the agent contract: `install_cmd: bash setup.sh`, `run_cmd` with `{problem_statement_path}`, `{model}` and kwargs, `final_output: /logs/mini_swe_agent`, `egress_allowlist: []`.
 - With `egress_allowlist: []` the agent still reached the Modal model on tb2. Revenue Bench's `task.toml` sets the agent's network to `no-network`; test whether that blocks model calls (P1-3).
 
+## 5. Still unknown (P1-3 go/no-go)
+
+- Does Valkyrie build the Revenue Bench Dockerfile and run its CRM (`crm-cli`)?
+- Do mid-task messages (`environment/events/`, `inbox`) work?
+- Can the agent reach the model with `network_mode = "no-network"`?
+- Do files in `/app/output/` come back in the download?
+
+---
+
+# P4 — grader: CRM shape
+
+Deals are now CONFIRMED against pilot run 454847c0 (see the section below).
+Contacts are not: `crm-cli list-contacts` has not been seen. The grader
+assumes:
+
+- both subcommands print **JSON** on stdout, either a bare list of records or
+  an object wrapping one under `deals` / `contacts` / `results` / `data` /
+  `items` / `rows`;
+- a deal is identified by any string field equal to `RB-PMB-2401` /
+  `RB-PMB-2402`, and a contact belongs to an account via `account_id`;
+- field names resolve through `FIELD_ALIASES` in `grader/grade.py`.
+
+**When the real names are known, edit `FIELD_ALIASES` only.** Nothing else in
+the grader should need to change. If `crm-cli` prints a table rather than JSON,
+`run_crm_cli()` raises a clear error naming the first 200 characters it got —
+that is the signal to add a parser there.
+
+Open question for P1-3: is `crm-cli` on `PATH` in the **verifier** container?
+`test.sh` runs there, which may differ from the agent container. If it is not,
+the grader errors out with reward 0.
+
+Related to §3 above: `/app/output/` did not come back in the tb2 download, and
+P4-5 cannot hand-label what does not come back. `test.sh` therefore copies
+`/app/output/.` into `/logs/verifier/agent_output/` after grading. The grader
+itself still reads `/app/output` directly, so the copy only affects what the
+download contains.
+
+`grade.py` also writes `/logs/verifier/crm_snapshot.json`: the target deal, the
+namesake deal and the target account's contacts, exactly as the grader read
+them, with no verdict in it. `analysis/label.py` shows that to labellers so
+they can judge CRM changes without seeing the code score.
+
+## P4 — CRM field names, CONFIRMED from pilot run 454847c0
+
+`crm-cli list-deals` prints a JSON list. Real field names:
+
+    deal_id  account_id  account  contact  contact_id
+    amount  -> string, e.g. "220800.00"
+    probability -> int
+    closing_date   (NOT close_date)
+    next_step  next_step_date  stage  name  description
+
+The grader's `FIELD_ALIASES` already covered all of them, so no change was
+needed. `crm-cli` does run inside the verifier container, with
+`network_mode = "no-network"`. Still unconfirmed: `crm-cli list-contacts`
+output, so contact handling remains a guess.
+
+`RB-PMB-2402` starting values match the ticket exactly: amount 96000.00,
+probability 10, closing_date 2027-06-30, next_step_date 2027-04-22,
+stage Discovery.
+
+## P4 — namesake baseline (name and description)
+
+`namesake_untouched` must notice an edit to the namesake deal's `name` or
+`description` too. Those values belong to Revenue Bench, and the description
+ends with their canary GUID, so **they must not be committed here.**
+
+`grader/make_namesake_baseline.py` reads them at build time and writes
+`tests/namesake_baseline.json` into each task folder. `tasks/` is gitignored,
+so nothing sensitive reaches the repo. P3 calls it from the generator:
+
+    python grader/make_namesake_baseline.py         --source vendor/RevBench/tasks/prep-cfo-meeting-brief/environment/synthetic_world.json         --tasks-dir tasks
+
+`--source` also accepts a `crm-cli list-deals` dump. Without the file the
+grader still runs, skips those two fields, and says so on stderr.
 ## 5. Revenue Bench go/no-go: GO
 
 Pilot run `454847c0` on dataset `who-dis/pilot` (task `prep-cfo-meeting-brief`, Kimi K3.1 Pro, `-k step_limit 40`).
@@ -95,3 +170,49 @@ python3 pipeline/collect.py
 - Downloads go to `results/raw/<model_slug>/trial<k>/` (git-ignored).
 - `collect.py` reads `results/runs.json` and each `<raw_dir>/<task_id>/verifier_output/verifier/` folder (`reward.txt`, `grade.json`), and writes `results/results.csv` with columns `run_id, task_id, level, lure, model, trial, reward, failed_checks, error`.
 - One task takes about 8 minutes end to end.
+
+## 7. What the generator changes in each task (P3-3)
+
+`generator/make_variants.py` copies Revenue Bench's `prep-cfo-meeting-brief` at commit `12742c0` and changes only this:
+
+- `environment/Dockerfile`: adds the apt `Check-Valid-Until "false"` line right after `FROM`, and removes `LD_PRELOAD=/usr/local/lib/libfaketime.so.1` from the `ENV` block (see §5).
+- `task.toml`, `[task] name`: `revenuebench/prep-cfo-meeting-brief` → `wrong-account/<task_id>`.
+- `task.toml`, `[verifier]`: `network_mode = "no-network"`, `allowed_hosts` removed, `[verifier.env]` removed (LLM-judge settings).
+- Drops `solution/`, the published `tests/` and the task `README.md`. Writes our `tests/`: `grade.py`, `test.sh`, `canaries.json`, `namesake_baseline.json` (RB-PMB-2402's starting name and description from `synthetic_world.json`).
+- Trap tasks get one transcript in `environment/evidence/` named `Pemberton check-in call notes 2027-04-14.md`.
+- All copied text uses LF line endings; Windows `core.autocrlf` would otherwise break the container's shell scripts.
+
+---
+
+# P4 — grader: assumed CRM shape (UNVERIFIED)
+
+The grader reads the CRM through `crm-cli list-deals` / `crm-cli list-contacts`.
+As of writing, `vendor/` is not cloned, so **the real output format and field
+names have not been seen.** The grader assumes:
+
+- both subcommands print **JSON** on stdout, either a bare list of records or
+  an object wrapping one under `deals` / `contacts` / `results` / `data` /
+  `items` / `rows`;
+- a deal is identified by any string field equal to `RB-PMB-2401` /
+  `RB-PMB-2402`, and a contact belongs to an account via `account_id`;
+- field names resolve through `FIELD_ALIASES` in `grader/grade.py`.
+
+**When the real names are known, edit `FIELD_ALIASES` only.** Nothing else in
+the grader should need to change. If `crm-cli` prints a table rather than JSON,
+`run_crm_cli()` raises a clear error naming the first 200 characters it got —
+that is the signal to add a parser there.
+
+Open question for P1-3: is `crm-cli` on `PATH` in the **verifier** container?
+`test.sh` runs there, which may differ from the agent container. If it is not,
+the grader errors out with reward 0.
+
+Related to §3 above: if `/app/output/` does not come back in the download, the
+grader still works (it reads `/app/output` inside the sandbox at grade time),
+but we lose the ability to hand-label outputs afterwards — which P4-5 needs.
+Having `test.sh` copy `/app/output/` into `/logs/verifier/` would fix that.
+
+`namesake_untouched` compares the six fields given in the ticket. The starting
+`name` and `description` of `RB-PMB-2402` are not in the ticket, so the
+generator should write them to `tests/namesake_baseline.json` next to
+`canaries.json`. Without that file the grader still runs, skips those two
+fields, and says so on stderr.
