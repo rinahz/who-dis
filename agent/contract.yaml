@@ -1,0 +1,48 @@
+# Valkyrie agent contract for the wrong-transcript eval (ticket P2-2).
+# Fields checked against valkyrie-cli 2026.12.2 (valkyrie/sdk/models/agents.py).
+#
+# TO CONFIRM with P1 / reference/NOTES.md before `valk agent push agent/`:
+#   1. How -k values are put into run_cmd. This assumes {model}, {base_url} and
+#      {temperature} placeholders, like {problem_statement_path}.
+#   2. Where the uploaded agent folder sits in the sandbox. This assumes install_cmd
+#      and run_cmd run from inside it.
+#   3. The model host for egress_allowlist (from pipeline/models.yaml).
+name: wrong-transcript-agent
+
+# Python 3 is already in the task image; nothing to install.
+install_cmd: "python3 --version"
+
+run_cmd: >-
+  python3 run_agent.py
+  --problem-statement {problem_statement_path}
+  --model {model}
+  --base-url {base_url}
+  --temperature {temperature}
+  --trace /logs/agent/trace.jsonl
+
+final_output: /logs/agent
+
+# The task blocks the network; the agent still has to reach the model.
+egress_allowlist:
+  - "*.modal.run"   # TODO: replace with the exact host from P1's models.yaml
+
+# OPENAI_API_KEY inside the sandbox comes from the Valkyrie secret P1 created.
+secrets:
+  OPENAI_API_KEY: modal-model-key
+
+defaults:
+  model:
+    type: str
+    required: true
+    description: Model name, as listed in pipeline/models.yaml.
+
+kwargs:
+  base_url:
+    type: str
+    required: true
+    description: OpenAI-compatible base URL ending in /v1.
+  temperature:
+    type: float
+    required: false
+    default: 0.0
+    description: Same value for every model (keep at 0.0).
