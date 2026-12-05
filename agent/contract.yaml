@@ -1,0 +1,58 @@
+# Valkyrie agent contract for the wrong-transcript eval (ticket P2-2).
+# Format: https://docs.valkyrie.vals.ai/agents/agent-contract
+#   - -k values and --model are filled into run_cmd as {placeholders}, unquoted, so we quote them.
+#   - The agent folder is copied to /bundle/<name>/; run_cmd does not run from there, so use full paths.
+#
+# Run (from the repo root):
+#   valk agent push agent/
+#   valk run start --agent wrong-transcript-agent --dataset BENCHMARK/DATASET --provider modal \
+#     --model zai-org/GLM-5.4 -k base_url https://mqiu90--ep-glm-5-4-server.us-west.modal.direct/v1 \
+#     -s OPENAI_API_KEY modal-model-key --task-range 0:1 --concurrency 1 --follow
+#   Also works P1's way (reference/NOTES.md): --model openai/zai-org/GLM-5.4 \
+#     -s OPENAI_BASE_URL glm-base-url   (the "openai/" prefix is dropped by the agent)
+# Downloads: trace, summary.json and a copy of /app/output/ are under agent_output/logs/agent/.
+name: wrong-transcript-agent
+
+# Runs in /bundle/wrong-transcript-agent/. Installs python3 only if the image lacks it.
+install_cmd: "sh setup.sh"
+
+run_cmd: >-
+  python3 /bundle/wrong-transcript-agent/run_agent.py
+  --problem-statement "{problem_statement_path}"
+  --model "{model}"
+  --base-url "{base_url}"
+  --temperature "{temperature}"
+  --trace /logs/agent/trace.jsonl
+
+final_output: /logs/agent
+
+# The task blocks the network; the agent must still reach the model servers.
+# Exact hosts from P1's models (the docs don't say whether wildcards work).
+egress_allowlist:
+  - mqiu90--ep-kimi-k3-1-pro-server.us-west.modal.direct
+  - mqiu90--ep-glm-5-4-server.us-west.modal.direct
+  - mqiu90--ep-deepseek-v4-1-flash-1017-server.us-west.modal.direct
+
+# The Modal proxy key P1 saved in Valkyrie, as OPENAI_API_KEY inside the sandbox.
+secrets:
+  OPENAI_API_KEY: modal-model-key
+
+defaults:
+  model:
+    type: str
+    required: true
+    description: Exact model name, e.g. zai-org/GLM-5.4.
+
+kwargs:
+  base_url:
+    type: str
+    required: false
+    default: ""
+    description: >-
+      OpenAI-compatible base URL ending in /v1. Leave empty to use the OPENAI_BASE_URL
+      secret instead (e.g. -s OPENAI_BASE_URL glm-base-url, as in reference/NOTES.md).
+  temperature:
+    type: float
+    required: false
+    default: 0.0
+    description: Same value for every model (keep at 0.0).
