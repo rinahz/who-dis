@@ -111,8 +111,8 @@ The customer agenda email and the Slack note to the manager do not mention it, a
 
 ## Credits
 
-- **Mabel Qiu (Person 1):** setup, Valkyrie and Modal accounts, Revenue Bench go/no-go, run pipeline and full sweep.
-- **Shannon Lin (Person 2):** agent, results analysis and charts, video.
-- **Linda Chen (Person 3):** wrong-account transcripts, task generator and validator, write-up.
-- **Rinah Zhang (Person 4):** code-only grader, grader tests, labeling tool and human-label validation.
+- **Mabel Qiu:** setup, Valkyrie and Modal accounts, Revenue Bench go/no-go, run pipeline and full sweep.
+- **Shannon Lin:** agent, results analysis and charts, video.
+- **Linda Chen:** wrong-account transcripts, task generator and validator, write-up.
+- **Rinah Zhang:** code-only grader, grader tests, labeling tool and human-label validation.
 - **Built on:** Revenue Bench by Snorkel AI (`prep-cfo-meeting-brief`, commit `12742c0`); run on Valkyrie with models hosted on Modal. Revenue track sponsored by Rox, Frontier AI Evals Hackathon at Cornell.
