@@ -107,6 +107,18 @@ def namesake_baseline(source):
     return (json.dumps(baseline, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
+def patch_dockerfile(text):
+    """Valkyrie fixes from the P1 pilot (reference/NOTES.md §5)."""
+    # apt fails the Release-file date check; allow it.
+    text = sub_once(r'^(FROM python:3\.13-slim-bookworm\n)',
+                    r"""\1RUN echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99-no-check-valid-until\n""",
+                    text, "apt date check")
+    # The fake clock breaks the agent install; drop LD_PRELOAD from the ENV block.
+    text = sub_once(r'^(    FAKETIME="@2027-04-19 16:00:00") \\\n    LD_PRELOAD=/usr/local/lib/libfaketime\.so\.1\n',
+                    r'\1\n', text, "LD_PRELOAD")
+    return text
+
+
 def write(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "wb") as f:
@@ -130,6 +142,8 @@ def build(task_id, level, lure, source, args):
             continue
         if rel == "task.toml":
             data = patch_task_toml(data.decode("utf-8"), task_id).encode("utf-8")
+        elif rel == "environment/Dockerfile":
+            data = patch_dockerfile(data.decode("utf-8")).encode("utf-8")
         write(os.path.join(out, rel), data)
     for name in GRADER_FILES:
         write(os.path.join(out, "tests", name), read(os.path.join(args.grader_dir, name)))
@@ -165,7 +179,7 @@ def main():
         for name in sorted(os.listdir(dataset_dir)):
             shutil.copyfile(os.path.join(dataset_dir, name), os.path.join(args.tasks_dir, name))
     else:
-        print("note: generator/dataset/ not present yet; dataset.toml and metric.py not copied")
+        pass  # optional: P1's pilot showed valk dataset push works without dataset.toml/metric.py
 
 
 if __name__ == "__main__":

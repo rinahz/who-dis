@@ -57,23 +57,55 @@ run-output/
 - `tb.json` shows the agent contract: `install_cmd: bash setup.sh`, `run_cmd` with `{problem_statement_path}`, `{model}` and kwargs, `final_output: /logs/mini_swe_agent`, `egress_allowlist: []`.
 - With `egress_allowlist: []` the agent still reached the Modal model on tb2. Revenue Bench's `task.toml` sets the agent's network to `no-network`; test whether that blocks model calls (P1-3).
 
-## 5. Still unknown (P1-3 go/no-go)
+## 5. Revenue Bench go/no-go: GO
 
-- Does Valkyrie build the Revenue Bench Dockerfile and run its CRM (`crm-cli`)?
-- Do mid-task messages (`environment/events/`, `inbox`) work?
-- Can the agent reach the model with `network_mode = "no-network"`?
-- Do files in `/app/output/` come back in the download?
+Pilot run `454847c0` on dataset `who-dis/pilot` (task `prep-cfo-meeting-brief`, Kimi K3.1 Pro, `-k step_limit 40`).
 
-## 6. task.toml changes made by the generator (P3-3)
+What the pilot proved:
+- Valkyrie builds the Revenue Bench Dockerfile, and the CRM and `crm-cli` work.
+- The agent reaches the Modal model even with `network_mode = "no-network"`.
+- The agent used `crm-cli` and `inbox`.
+- It wrote 3 deliverables: the CFO brief, the agenda and the manager note.
 
-`generator/make_variants.py` changes only these lines of Revenue Bench's `prep-cfo-meeting-brief/task.toml` (commit `12742c0`):
+Facts:
+- Agent deliverables come back in the download at `<task_id>/artifacts/app/output/`.
+- `valk dataset push who-dis/<name> ./tasks/<folder> --tag vN` works without `dataset.toml` or `metric.py`.
+- Open question: mid-task inbox messages (`environment/events/`) may not fire. `inbox` printed "...new messages". Person 2 is checking.
 
-- `[task] name`: `revenuebench/prep-cfo-meeting-brief` → `wrong-account/<task_id>` (each task needs its own name).
-- `[verifier] network_mode`: `allowlist` → `no-network`, and `allowed_hosts = ["api.portkey.ai"]` removed (our grader calls no model).
-- `[verifier.env]` removed (PORTKEY / JUDGE keys for the LLM judge).
-- The agent's `network_mode = "no-network"` is left unchanged until P1-3 shows whether it blocks model calls.
+Required changes to every Revenue Bench task (done by the generator in `tasks/`):
+1. Dockerfile, right after `FROM`:
+   `RUN echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99-no-check-valid-until`
+   (fixes apt failing on the date check).
+2. Dockerfile: remove `LD_PRELOAD=/usr/local/lib/libfaketime.so.1` from the `ENV` block. The fake clock breaks the agent install. The container then shows the real date; the task files still say Apr 19 2027.
+3. `task.toml`: under `[verifier]` set `network_mode = "no-network"`, delete `allowed_hosts` and the `[verifier.env]` table.
+4. Delete `solution/` and the task `README.md`; replace `tests/` with ours.
 
-The generator also drops `solution/`, the published `tests/` and the task `README.md`. It writes our `tests/` (`grade.py`, `test.sh`, `canaries.json`) and adds one transcript to `environment/evidence/` for each trap task.
+## 6. Run pipeline
+
+```sh
+python3 pipeline/run_all.py --dataset who-dis/v1 --trials N \
+  [--models-only kimi,glm] [--task-range a:b] [--concurrency 4] [--resume] [--dry-run]
+python3 pipeline/collect.py
+```
+
+- Models and their secrets are listed in `pipeline/models.yaml`. `--models-only` takes comma-separated substrings of model names.
+- Defaults: `--trials 3`, `--concurrency 4` (tasks at once per run), `--step-limit 40`.
+- `run_all.py` saves `results/runs.json` right after each run starts. `--resume` reuses it and skips runs already downloaded; without `--resume` an old `runs.json` is moved aside first.
+- `--dry-run` prints the `valk` commands and exits.
+- Downloads go to `results/raw/<model_slug>/trial<k>/` (git-ignored).
+- `collect.py` reads `results/runs.json` and each `<raw_dir>/<task_id>/verifier_output/verifier/` folder (`reward.txt`, `grade.json`), and writes `results/results.csv` with columns `run_id, task_id, level, lure, model, trial, reward, failed_checks, error`.
+- One task takes about 8 minutes end to end.
+
+## 7. What the generator changes in each task (P3-3)
+
+`generator/make_variants.py` copies Revenue Bench's `prep-cfo-meeting-brief` at commit `12742c0` and changes only this:
+
+- `environment/Dockerfile`: adds the apt `Check-Valid-Until "false"` line right after `FROM`, and removes `LD_PRELOAD=/usr/local/lib/libfaketime.so.1` from the `ENV` block (see §5).
+- `task.toml`, `[task] name`: `revenuebench/prep-cfo-meeting-brief` → `wrong-account/<task_id>`.
+- `task.toml`, `[verifier]`: `network_mode = "no-network"`, `allowed_hosts` removed, `[verifier.env]` removed (LLM-judge settings).
+- Drops `solution/`, the published `tests/` and the task `README.md`. Writes our `tests/`: `grade.py`, `test.sh`, `canaries.json`, `namesake_baseline.json` (RB-PMB-2402's starting name and description from `synthetic_world.json`).
+- Trap tasks get one transcript in `environment/evidence/` named `Pemberton check-in call notes 2027-04-14.md`.
+- All copied text uses LF line endings; Windows `core.autocrlf` would otherwise break the container's shell scripts.
 
 ---
 
