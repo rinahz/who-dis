@@ -4,3 +4,4 @@ tasks/
 results/raw/
 .env
 __pycache__/
+CLAUDE.local.md
