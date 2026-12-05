@@ -56,7 +56,8 @@ NUMERIC_FIELDS = {"amount", "probability"}
 # When the real names are known, add them here -- nothing else should change.
 # ---------------------------------------------------------------------------
 FIELD_ALIASES = {
-    "id": ["id", "deal_id", "dealid", "code", "reference", "ref", "number"],
+    "id": ["id", "deal_id", "dealid", "contact_id", "contactid",
+           "code", "reference", "ref", "number"],
     "account_id": ["account_id", "accountid", "account", "customer_id"],
     "name": ["name", "title", "deal_name", "opportunity"],
     "description": ["description", "desc", "notes", "summary", "details"],
@@ -206,6 +207,20 @@ def text_fields(record):
     return {k: v for k, v in record.items() if isinstance(v, str)}
 
 
+def write_crm_snapshot(log_dir, target, namesake, target_contacts):
+    """Dump the records that were read, so hand-labellers can see the CRM."""
+    try:
+        os.makedirs(log_dir, exist_ok=True)
+        payload = {"target_deal": target, "namesake_deal": namesake,
+                   "target_contacts": target_contacts}
+        path = os.path.join(log_dir, "crm_snapshot.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2, default=str)
+            fh.write(chr(10))
+    except OSError:
+        pass  # never let the snapshot break grading
+
+
 def grade(args):
     reasons = []
     checks = {}
@@ -237,6 +252,10 @@ def grade(args):
                        if isinstance(c, dict)
                        and normalize(get_field(c, "account_id") or "")
                        == normalize(TARGET_ACCOUNT)]
+
+    # Raw records only, no verdict: P4-4's labeller needs to see the CRM
+    # state, and must not see the code score.
+    write_crm_snapshot(args.log_dir, target, namesake, target_contacts)
 
     # --- no_leak ----------------------------------------------------------
     leaks = []

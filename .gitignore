@@ -5,3 +5,9 @@ results/raw/
 .env
 __pycache__/
 CLAUDE.local.md
+pilot-ok/
+pilot-output/
+run-output/
+results-*.json
+pilot-results.json
+results/runs.*.json
