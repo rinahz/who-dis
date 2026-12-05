@@ -104,18 +104,37 @@ def discover(raw_root):
     for trial_dir in sorted(root.rglob("trial*")):
         if not trial_dir.is_dir():
             continue
-        suffix = trial_dir.name[len("trial"):]
+        # trial<k>, or trial<k>-<run_id8> as run_all.py names folders now.
+        suffix = trial_dir.name[len("trial"):].split("-", 1)[0]
         if not suffix.isdigit():
             continue
         model = trial_dir.parent.relative_to(root).as_posix()
         if not model or model == ".":
             continue
         for task_dir in sorted(p for p in trial_dir.iterdir() if p.is_dir()):
-            key = (model, suffix, task_dir.name)
+            key = (model, trial_dir.name, task_dir.name)
             if key in seen:
                 continue
             seen.add(key)
             yield model, suffix, task_dir.name, task_dir
+
+
+def runs_from_json(path):
+    """Yield (model, trial, task_id, run_dir, run_id) for every downloaded run
+    listed in run_all.py's runs.json. Only those runs are regraded, so stale
+    downloads elsewhere in results/raw (pilots, test runs) are left out."""
+    try:
+        entries = json.loads(open(path, encoding="utf-8").read())
+    except (ValueError, OSError):
+        return
+    for entry in entries:
+        raw = entry.get("raw_dir")
+        if entry.get("status") != "downloaded" or not raw or not os.path.isdir(raw):
+            continue
+        root = pathlib.Path(raw)
+        for task_dir in sorted(p for p in root.iterdir() if p.is_dir()):
+            yield (str(entry.get("model")), str(entry.get("trial")), task_dir.name,
+                   task_dir, entry.get("run_id", ""))
 
 
 def regrade_one(grader, run_dir, task_id, tmp):
@@ -158,38 +177,37 @@ def main(argv=None):
     p.add_argument("--raw", default="results/raw")
     p.add_argument("--out", default="results/results_regraded.csv")
     p.add_argument("--runs", default="results/runs.json",
-                   help="optional: map (model, trial, task) to the real run_id")
+                   help="run_all.py's run list; if present, only its downloaded runs "
+                        "are regraded (with real model names and run IDs). "
+                        "Pass --runs '' to scan every folder under --raw instead.")
     a = p.parse_args(argv)
 
     if not os.path.isdir(a.raw):
         print("no downloads at %s" % a.raw, file=sys.stderr)
         return 1
 
-    run_ids = {}
-    if os.path.isfile(a.runs):
-        try:
-            for entry in json.loads(open(a.runs, encoding="utf-8").read()):
-                run_ids[(str(entry.get("model")), str(entry.get("trial")))] = \
-                    entry.get("run_id", "")
-        except (ValueError, OSError, AttributeError):
-            pass
+    if a.runs and os.path.isfile(a.runs):
+        runs = list(runs_from_json(a.runs))
+        print("regrading the %d task folder(s) listed in %s" % (len(runs), a.runs))
+    else:
+        runs = [(m, t, task, d, "") for m, t, task, d in discover(a.raw)]
 
     grader = load_grader()
     rows, errors = [], 0
-    for model, trial, task_id, run_dir in discover(a.raw):
+    for model, trial, task_id, run_dir, run_id in runs:
         with tempfile.TemporaryDirectory() as td:
             grade, err = regrade_one(grader, run_dir, task_id, pathlib.Path(td))
         level, lure = split_task_id(task_id)
         if grade is None:
             errors += 1
-            rows.append({"run_id": run_ids.get((model, trial), ""), "task_id": task_id,
+            rows.append({"run_id": run_id, "task_id": task_id,
                          "level": level, "lure": lure, "model": model, "trial": trial,
                          "reward": "", "failed_checks": "", "error": err})
             continue
         if grade.get("error"):
             errors += 1
         failed = ";".join(n for n in CHECK_NAMES if not grade["checks"].get(n))
-        rows.append({"run_id": run_ids.get((model, trial), ""), "task_id": task_id,
+        rows.append({"run_id": run_id, "task_id": task_id,
                      "level": level, "lure": lure, "model": model, "trial": trial,
                      "reward": grade["reward"], "failed_checks": failed,
                      "error": grade.get("error") or ""})

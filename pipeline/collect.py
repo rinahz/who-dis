@@ -4,7 +4,7 @@
 Usage (from the repo root):
   python3 pipeline/collect.py
 
-Reads results/runs.json and results/raw/<model_slug>/trial<k>/<task_id>/verifier_output/verifier/
+Reads results/runs.json and results/raw/<model_slug>/trial<k>-<run_id8>/<task_id>/verifier_output/verifier/
 (grade.json if our grader wrote one, otherwise reward.txt). A missing file or a grader error
 goes in the `error` column and is not counted as a model failure.
 

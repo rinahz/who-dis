@@ -8,7 +8,7 @@ Usage (from the repo root):
 
 Writes:
   results/runs.json                       one entry per run (saved right after each start)
-  results/raw/<model_slug>/trial<k>/      downloaded outputs
+  results/raw/<model_slug>/trial<k>-<run_id8>/  downloaded outputs
 
 Standard library only.
 """
@@ -118,7 +118,7 @@ def main():
     ap.add_argument("--trials", type=int, default=3)
     ap.add_argument("--task-range", default="", help="e.g. 0:1; empty = all tasks")
     ap.add_argument("--concurrency", type=int, default=4, help="tasks at once within each run")
-    ap.add_argument("--step-limit", type=int, default=40)
+    ap.add_argument("--step-limit", type=int, default=60)
     ap.add_argument("--key-secret", default="modal-model-key")
     ap.add_argument("--poll-seconds", type=int, default=30)
     ap.add_argument("--resume", action="store_true", help="reuse results/runs.json; skip runs already downloaded")
@@ -170,7 +170,8 @@ def main():
             state, out = run_state(r["run_id"])
             if state != "done":
                 continue
-            dest = os.path.join(RAW_DIR, slug(r["model"]), f"trial{r['trial']}")
+            # Run ID in the folder name: two runs never share a folder, even with the same trial number.
+            dest = os.path.join(RAW_DIR, slug(r["model"]), f"trial{r['trial']}-{r['run_id'][:8]}")
             os.makedirs(dest, exist_ok=True)
             code, dl = sh(["valk", "run", "download", r["run_id"], "--output", dest])
             if code != 0:

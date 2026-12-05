@@ -66,23 +66,34 @@ def key_of(row):
     return (row["task_id"], row["model"], str(row["trial"]))
 
 
-def find_run_dir(raw_root, model, trial, task_id):
-    """Locate a downloaded run. Tolerant of layout: looks for a directory
-    named <task_id> whose path mentions the model and trial<k>."""
+def find_run_dir(raw_root, model, trial, task_id, run_id=""):
+    """Locate a downloaded run's <task_id> folder.
+
+    run_all.py downloads to results/raw/<model_slug>/trial<k>-<run_id8>/, so the
+    run ID is the surest key. Otherwise match the model (as written in
+    results.csv or as its folder slug) and trial<k>. Only fall back to a
+    folder that merely has the right task name if it is the only one, so a
+    labeller is never shown another run's output."""
     root = pathlib.Path(raw_root)
     if not root.is_dir():
         return None
+    candidates = [p for p in root.rglob(task_id) if p.is_dir()]
+    if run_id:
+        short = str(run_id)[:8].lower()
+        for path in candidates:
+            if any(part.lower().endswith("-" + short) or part.lower() == str(run_id).lower()
+                   for part in path.parts):
+                return path
     wanted_trial = "trial" + str(trial)
-    best = None
-    for path in root.rglob(task_id):
-        if not path.is_dir():
-            continue
+    names = {model.lower(), model.lower().replace("/", "_")}
+    for path in candidates:
         parts = [p.lower() for p in path.parts]
-        if model.lower() in parts and wanted_trial in parts:
+        joined = "/".join(parts)
+        model_ok = any(n in parts or n in joined for n in names)
+        trial_ok = any(p == wanted_trial or p.startswith(wanted_trial + "-") for p in parts)
+        if model_ok and trial_ok:
             return path
-        if best is None:
-            best = path
-    return best
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def gather_outputs(run_dir):
@@ -223,7 +234,8 @@ def label_session(args):
     base = baseline()
     items = []
     for row in pool:
-        run_dir = find_run_dir(args.raw, row["model"], row["trial"], row["task_id"])
+        run_dir = find_run_dir(args.raw, row["model"], row["trial"], row["task_id"],
+                               row.get("run_id", ""))
         items.append({"row": row, "task_id": row["task_id"], "run_dir": run_dir,
                       "outputs": gather_outputs(run_dir),
                       "snapshot": load_snapshot(run_dir), "baseline": base,

@@ -39,13 +39,14 @@ Needs Python 3 (the scripts use only the standard library, except `analysis/`, w
 5. **Tasks.** Build the 7 tasks (clones Revenue Bench into `vendor/`) and push them as a dataset:
    ```sh
    python3 generator/make_variants.py --tasks-dir tasks/v1
-   valk dataset push who-dis/v1 ./tasks/v1 --tag v1
+   valk dataset push who-dis/v1 ./tasks/v1 --tag v2
    ```
+   Our results come from dataset `who-dis/v1` at version 2 (tag `v2`, the current grader), which `make eval` uses by default. A run picks a version with `--dataset who-dis/v1@v2`. If your push gets a different version or tag, pass it as `DATASET=who-dis/v1@<tag>`.
 
 ## Run
 
 ```sh
-make eval                          # all models, 3 trials each, dataset who-dis/v1
+make eval                          # all models, 3 trials each, dataset who-dis/v1@v2
 make eval TRIALS=1 MODELS=kimi     # quick check on one model
 ```
 
