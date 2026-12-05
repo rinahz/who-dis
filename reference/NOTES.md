@@ -143,7 +143,7 @@ What the pilot proved:
 - It wrote 3 deliverables: the CFO brief, the agenda and the manager note.
 
 Facts:
-- Agent deliverables come back in the download at `<task_id>/artifacts/app/output/`.
+- Agent deliverables come back in the download at `<task_id>/artifacts/app/output/output/` (the agent's `/app/output/` lands one folder deeper).
 - `valk dataset push who-dis/<name> ./tasks/<folder> --tag vN` works without `dataset.toml` or `metric.py`.
 - Open question: mid-task inbox messages (`environment/events/`) may not fire. `inbox` printed "...new messages". Person 2 is checking.
 

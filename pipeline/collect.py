@@ -23,10 +23,11 @@ SKIP_DIRS = {"mini_swe_agent"}  # agent bundle folders, not tasks
 
 
 def level_and_lure(task_id):
-    # cfo__original -> (original, none); cfo__hard_money -> (hard, money)
+    # cfo__original -> (none, none); cfo__hard_money -> (hard, money)
+    # "none" marks the control task, as analysis/analyze.py expects.
     variant = task_id.split("__", 1)[1] if "__" in task_id else task_id
     if variant == "original":
-        return "original", "none"
+        return "none", "none"
     if "_" in variant:
         level, lure = variant.split("_", 1)
         return level, lure
