@@ -1,1 +1,6 @@
+# Task files run in Linux containers; keep LF even when generated on Windows.
 *.sh text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.toml text eol=lf
