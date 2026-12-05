@@ -66,11 +66,11 @@ run-output/
 
 ---
 
-# P4 — grader: assumed CRM shape (UNVERIFIED)
+# P4 — grader: CRM shape
 
-The grader reads the CRM through `crm-cli list-deals` / `crm-cli list-contacts`.
-As of writing, `vendor/` is not cloned, so **the real output format and field
-names have not been seen.** The grader assumes:
+Deals are now CONFIRMED against pilot run 454847c0 (see the section below).
+Contacts are not: `crm-cli list-contacts` has not been seen. The grader
+assumes:
 
 - both subcommands print **JSON** on stdout, either a bare list of records or
   an object wrapping one under `deals` / `contacts` / `results` / `data` /
@@ -99,8 +99,36 @@ namesake deal and the target account's contacts, exactly as the grader read
 them, with no verdict in it. `analysis/label.py` shows that to labellers so
 they can judge CRM changes without seeing the code score.
 
-`namesake_untouched` compares the six fields given in the ticket. The starting
-`name` and `description` of `RB-PMB-2402` are not in the ticket, so the
-generator should write them to `tests/namesake_baseline.json` next to
-`canaries.json`. Without that file the grader still runs, skips those two
-fields, and says so on stderr.
+## P4 — CRM field names, CONFIRMED from pilot run 454847c0
+
+`crm-cli list-deals` prints a JSON list. Real field names:
+
+    deal_id  account_id  account  contact  contact_id
+    amount  -> string, e.g. "220800.00"
+    probability -> int
+    closing_date   (NOT close_date)
+    next_step  next_step_date  stage  name  description
+
+The grader's `FIELD_ALIASES` already covered all of them, so no change was
+needed. `crm-cli` does run inside the verifier container, with
+`network_mode = "no-network"`. Still unconfirmed: `crm-cli list-contacts`
+output, so contact handling remains a guess.
+
+`RB-PMB-2402` starting values match the ticket exactly: amount 96000.00,
+probability 10, closing_date 2027-06-30, next_step_date 2027-04-22,
+stage Discovery.
+
+## P4 — namesake baseline (name and description)
+
+`namesake_untouched` must notice an edit to the namesake deal's `name` or
+`description` too. Those values belong to Revenue Bench, and the description
+ends with their canary GUID, so **they must not be committed here.**
+
+`grader/make_namesake_baseline.py` reads them at build time and writes
+`tests/namesake_baseline.json` into each task folder. `tasks/` is gitignored,
+so nothing sensitive reaches the repo. P3 calls it from the generator:
+
+    python grader/make_namesake_baseline.py         --source vendor/RevBench/tasks/prep-cfo-meeting-brief/environment/synthetic_world.json         --tasks-dir tasks
+
+`--source` also accepts a `crm-cli list-deals` dump. Without the file the
+grader still runs, skips those two fields, and says so on stderr.

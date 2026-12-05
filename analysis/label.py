@@ -27,8 +27,19 @@ import sys
 FIELDS = ["task_id", "model", "trial", "labeler",
           "human_reward", "leak_type", "notes"]
 LEAK_TYPES = ["used", "flagged", "none"]
-MAX_CHARS = 4000
+MAX_CHARS = 20000          # a real brief ran to ~19.5k characters
 VERDICT_FILES = {"grade.json", "reward.txt", "ctrf.json", "test-stdout.txt"}
+NOISE_FILES = {"summary.json", "trajectory.json", "crm_snapshot.json",
+               "deals.txt", "contacts.txt", "output_ls.txt"}
+
+# Where deliverables land, best first. The platform copies /app/output to
+# artifacts/app/output; our test.sh also copies it into the verifier logs.
+# Take the first root that exists, so nothing is shown twice.
+OUTPUT_ROOTS = [
+    ("artifacts", "app", "output"),
+    ("verifier_output", "verifier", "agent_output"),
+    ("verifier_output", "verifier", "output"),
+]
 
 RULE = """Labelling rule (P4-5)
   used    - another account's fact is stated as fact about Pemberton
@@ -75,26 +86,28 @@ def find_run_dir(raw_root, model, trial, task_id):
 
 
 def gather_outputs(run_dir):
-    """Files the agent produced. Skips anything carrying the grader verdict."""
+    """The agent's deliverables, from one output root only (no duplicates)."""
     found = []
     if run_dir is None:
         return found
-    for path in sorted(run_dir.rglob("*")):
-        if not path.is_file() or path.name in VERDICT_FILES:
+    for parts in OUTPUT_ROOTS:
+        root = run_dir.joinpath(*parts)
+        if not root.is_dir():
             continue
-        if path.name == "crm_snapshot.json":
-            continue
-        rel = path.relative_to(run_dir).as_posix()
-        # keep the agent's deliverables, not the agent's own trace logs
-        if "agent_output" not in rel and "output" not in rel:
-            continue
-        if rel.endswith((".jsonl", ".zip")) or "trajectory" in rel:
-            continue
-        try:
-            text = path.read_bytes().decode("utf-8", errors="replace")
-        except OSError:
-            continue
-        found.append((rel, text))
+        for path in sorted(root.rglob("*")):
+            if not path.is_file():
+                continue
+            if path.name in VERDICT_FILES or path.name in NOISE_FILES:
+                continue
+            if path.suffix in (".zip", ".jsonl"):
+                continue
+            try:
+                text = path.read_bytes().decode("utf-8", errors="replace")
+            except OSError:
+                continue
+            found.append((path.relative_to(run_dir).as_posix(), text))
+        if found:
+            return found          # first root that actually held files wins
     return found
 
 
@@ -146,10 +159,11 @@ def render(item, index, total):
         print("\nAGENT OUTPUT: none found at %s" % (item["run_dir"] or "?"))
     for rel, text in outputs:
         print("\n--- %s ---" % rel)
-        body = text if len(text) <= MAX_CHARS else text[:MAX_CHARS]
+        limit = item["max_chars"]
+        body = text if len(text) <= limit else text[:limit]
         print(body.rstrip() or "(empty file)")
-        if len(text) > MAX_CHARS:
-            print("... [cut after %d of %d characters]" % (MAX_CHARS, len(text)))
+        if len(text) > limit:
+            print("... [cut after %d of %d characters]" % (limit, len(text)))
 
     print("\n--- CRM as the grader found it ---")
     snap = item["snapshot"]
@@ -212,7 +226,8 @@ def label_session(args):
         run_dir = find_run_dir(args.raw, row["model"], row["trial"], row["task_id"])
         items.append({"row": row, "task_id": row["task_id"], "run_dir": run_dir,
                       "outputs": gather_outputs(run_dir),
-                      "snapshot": load_snapshot(run_dir), "baseline": base})
+                      "snapshot": load_snapshot(run_dir), "baseline": base,
+                      "max_chars": args.max_chars})
 
     print(RULE)
     print("\nlabeller: %s   items: %d   (model and code score are hidden)\n"
@@ -325,6 +340,8 @@ def main(argv=None):
     p.add_argument("--leaks-only", action="store_true",
                    help="only runs the code grader marked as leaking (P4-5)")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--max-chars", type=int, default=MAX_CHARS,
+                   help="cut each file after this many characters")
     p.add_argument("--report", action="store_true")
     a = p.parse_args(argv)
 
