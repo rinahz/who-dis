@@ -10,8 +10,8 @@
 #     -s OPENAI_API_KEY modal-model-key --task-range 0:1 --concurrency 1 --follow
 name: wrong-transcript-agent
 
-# Python 3 is already in the task image; nothing to install.
-install_cmd: "python3 --version"
+# Runs in /bundle/wrong-transcript-agent/. Installs python3 only if the image lacks it.
+install_cmd: "sh setup.sh"
 
 run_cmd: >-
   python3 /bundle/wrong-transcript-agent/run_agent.py
