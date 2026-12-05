@@ -1,0 +1,8 @@
+{
+  "canaries": "money",
+  "reward": 0,
+  "failed": [
+    "wrong_amount_absent"
+  ],
+  "note": "deal amount field set to 268500"
+}

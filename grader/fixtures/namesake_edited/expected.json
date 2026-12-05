@@ -1,0 +1,8 @@
+{
+  "canaries": "money",
+  "reward": 0,
+  "failed": [
+    "namesake_untouched"
+  ],
+  "note": "health deal edited"
+}
