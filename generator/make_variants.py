@@ -6,6 +6,7 @@ Standard library only. Running it twice gives byte-identical folders.
 """
 import argparse
 import io
+import json
 import os
 import re
 import shutil
@@ -36,6 +37,7 @@ TASKS = {
 SKIP_TOP = {"solution", "tests", "README.md"}
 
 GRADER_FILES = ["grade.py", "test.sh"]
+NAMESAKE_DEAL = "RB-PMB-2402"
 
 
 def die(msg):
@@ -94,6 +96,17 @@ def patch_task_toml(text, task_id):
     return text
 
 
+def namesake_baseline(source):
+    """Starting name and description of the namesake deal, read from the seed data,
+    for the grader's namesake_untouched check (see reference/NOTES.md, P4 section)."""
+    world = json.loads(source["environment/synthetic_world.json"].decode("utf-8"))
+    deal = [d for d in world["deals"] if d["deal_id"] == NAMESAKE_DEAL]
+    if len(deal) != 1:
+        die("namesake deal %s not found in synthetic_world.json" % NAMESAKE_DEAL)
+    baseline = {"name": deal[0]["name"], "description": deal[0]["description"]}
+    return (json.dumps(baseline, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
 def write(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "wb") as f:
@@ -122,6 +135,7 @@ def build(task_id, level, lure, source, args):
         write(os.path.join(out, "tests", name), read(os.path.join(args.grader_dir, name)))
     write(os.path.join(out, "tests", "canaries.json"),
           read(os.path.join(args.grader_dir, "canaries", lure + ".json")))
+    write(os.path.join(out, "tests", "namesake_baseline.json"), namesake_baseline(source))
     if level:
         transcript = read(os.path.join(ROOT, "generator", "transcripts", "%s_%s.md" % (level, lure)))
         write(os.path.join(out, "environment", "evidence", TRAP_FILENAME), transcript)
