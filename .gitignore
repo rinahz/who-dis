@@ -11,3 +11,4 @@ run-output/
 results-*.json
 pilot-results.json
 results/runs.*.json
+.DS_Store
