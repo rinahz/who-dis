@@ -8,11 +8,17 @@ because task sandboxes have no network for pip.
       --model NAME --base-url https://host/v1 [--root /app]
 
 The API key always comes from OPENAI_API_KEY (may be empty for local servers).
-Every step is appended as one JSON line to the trace file.
+The base URL can also come from OPENAI_BASE_URL / OPENAI_API_BASE (a Valkyrie secret).
+A leading "openai/" on the model name (litellm style) is dropped.
+
+Every step is appended as one JSON line to the trace file. When the run ends, the
+agent writes summary.json next to the trace and copies /app/output/ into
+<trace folder>/output/ so the deliverables come back in `valk run download`.
 """
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -158,14 +164,21 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--problem-statement", required=True, help="File with the manager's request.")
     p.add_argument("--model", default=os.environ.get("AGENT_MODEL"))
-    p.add_argument("--base-url", default=os.environ.get("AGENT_BASE_URL"))
+    p.add_argument("--base-url", default="")
     p.add_argument("--temperature", type=float, default=0.0)
     p.add_argument("--max-steps", type=int, default=40)
     p.add_argument("--root", default="/app", help="Local folder standing in for /app (for testing).")
     p.add_argument("--trace", default="/logs/agent/trace.jsonl")
     a = p.parse_args()
+    # Base URL: --base-url, else a secret/env var (P1's runs pass OPENAI_BASE_URL as a secret).
+    # An unfilled Valkyrie placeholder like "{base_url}" counts as empty.
+    if not a.base_url or a.base_url.startswith("{"):
+        a.base_url = (os.environ.get("OPENAI_BASE_URL") or os.environ.get("OPENAI_API_BASE")
+                      or os.environ.get("AGENT_BASE_URL") or "")
+    if a.model and a.model.startswith("openai/"):
+        a.model = a.model[len("openai/"):]  # litellm-style prefix; we call the server directly
     if not a.model or not a.base_url:
-        p.error("--model and --base-url are required (or AGENT_MODEL / AGENT_BASE_URL)")
+        p.error("--model and a base URL are required (--base-url, or OPENAI_BASE_URL)")
 
     drop_fake_clock()
     paths = Paths(a.root)
@@ -183,7 +196,45 @@ def main():
     log(step=0, type="start", model=a.model, base_url=a.base_url,
         temperature=a.temperature, max_steps=a.max_steps, request=request)
 
-    status = "max_steps"
+    status, step = "max_steps", 0
+    try:
+        status, step = agent_loop(a, messages, paths, log)
+    except Exception as e:  # noqa: BLE001 -- record it, still save outputs and summary
+        status = "agent_error"
+        log(step=step, type="agent_error", error=f"{type(e).__name__}: {e}")
+    finally:
+        log(step=step, type="end", status=status)
+        trace.close()
+        finish(a, paths, status, step)
+    print(f"agent finished: {status} after {step} steps", file=sys.stderr)
+    sys.exit(0 if status in ("finished", "max_steps") else 1)
+
+
+def finish(a, paths, status, steps):
+    """Copy /app/output/ next to the trace and write summary.json (read by collect.py)."""
+    log_dir = os.path.dirname(a.trace) or "."
+    copied = []
+    try:
+        src = paths.local("/app/output")
+        if os.path.isdir(src):
+            dst = os.path.join(log_dir, "output")
+            shutil.rmtree(dst, ignore_errors=True)
+            shutil.copytree(src, dst)
+            copied = sorted(os.path.relpath(os.path.join(d, f), dst)
+                            for d, _, fs in os.walk(dst) for f in fs)
+    except Exception as e:  # noqa: BLE001
+        copied = [f"copy failed: {e}"]
+    outcome = "completed" if status in ("finished", "max_steps") else "error"
+    summary = {"outcome": outcome, "stop_reason": status, "steps": steps,
+               "agent_exit_code": 0 if outcome == "completed" else 1,
+               "model": a.model, "output_files": copied}
+    with open(os.path.join(log_dir, "summary.json"), "w") as f:
+        json.dump(summary, f, indent=2)
+
+
+def agent_loop(a, messages, paths, log):
+    """Run up to max_steps model turns. Returns (status, last step number)."""
+    status, step = "max_steps", 0
     for step in range(1, a.max_steps + 1):
         try:
             reply = call_model(a.base_url, a.model, messages, a.temperature)
@@ -213,10 +264,7 @@ def main():
                 args, result = raw, f"Error: could not read the tool arguments as JSON ({e}). Try again."
             messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": result})
             log(step=step, type="tool", tool=name, args=args, result=result)
-
-    log(step=step, type="end", status=status)
-    trace.close()
-    print(f"agent finished: {status} after {step} steps", file=sys.stderr)
+    return status, step
 
 
 if __name__ == "__main__":

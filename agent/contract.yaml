@@ -8,6 +8,9 @@
 #   valk run start --agent wrong-transcript-agent --dataset BENCHMARK/DATASET --provider modal \
 #     --model zai-org/GLM-5.4 -k base_url https://mqiu90--ep-glm-5-4-server.us-west.modal.direct/v1 \
 #     -s OPENAI_API_KEY modal-model-key --task-range 0:1 --concurrency 1 --follow
+#   Also works P1's way (reference/NOTES.md): --model openai/zai-org/GLM-5.4 \
+#     -s OPENAI_BASE_URL glm-base-url   (the "openai/" prefix is dropped by the agent)
+# Downloads: trace, summary.json and a copy of /app/output/ are under agent_output/logs/agent/.
 name: wrong-transcript-agent
 
 # Runs in /bundle/wrong-transcript-agent/. Installs python3 only if the image lacks it.
@@ -43,8 +46,11 @@ defaults:
 kwargs:
   base_url:
     type: str
-    required: true
-    description: OpenAI-compatible base URL ending in /v1.
+    required: false
+    default: ""
+    description: >-
+      OpenAI-compatible base URL ending in /v1. Leave empty to use the OPENAI_BASE_URL
+      secret instead (e.g. -s OPENAI_BASE_URL glm-base-url, as in reference/NOTES.md).
   temperature:
     type: float
     required: false
