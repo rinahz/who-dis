@@ -164,10 +164,10 @@ python3 pipeline/collect.py
 ```
 
 - Models and their secrets are listed in `pipeline/models.yaml`. `--models-only` takes comma-separated substrings of model names.
-- Defaults: `--trials 3`, `--concurrency 4` (tasks at once per run), `--step-limit 40`.
+- Defaults: `--trials 3`, `--concurrency 4` (tasks at once per run), `--step-limit 60`.
 - `run_all.py` saves `results/runs.json` right after each run starts. `--resume` reuses it and skips runs already downloaded; without `--resume` an old `runs.json` is moved aside first.
 - `--dry-run` prints the `valk` commands and exits.
-- Downloads go to `results/raw/<model_slug>/trial<k>/` (git-ignored).
+- Downloads go to `results/raw/<model_slug>/trial<k>-<run_id8>/` (git-ignored; the run ID keeps runs with the same trial number apart).
 - `collect.py` reads `results/runs.json` and each `<raw_dir>/<task_id>/verifier_output/verifier/` folder (`reward.txt`, `grade.json`), and writes `results/results.csv` with columns `run_id, task_id, level, lure, model, trial, reward, failed_checks, error`.
 - One task takes about 8 minutes end to end.
 
