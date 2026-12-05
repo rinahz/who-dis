@@ -133,18 +133,46 @@ def load_snapshot(run_dir):
     return None
 
 
+_GRADE = None
+
+
+def grade_mod():
+    """The grader, loaded once: one source for baseline and comparisons."""
+    global _GRADE
+    if _GRADE is None:
+        try:
+            import importlib.util
+            here = pathlib.Path(__file__).resolve().parent.parent
+            spec = importlib.util.spec_from_file_location(
+                "grade_mod", here / "grader" / "grade.py")
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            _GRADE = mod
+        except Exception:
+            _GRADE = False
+    return _GRADE or None
+
+
 def baseline():
     """The namesake deal's starting values, from the grader (one source)."""
-    try:
-        import importlib.util
-        here = pathlib.Path(__file__).resolve().parent.parent
-        spec = importlib.util.spec_from_file_location(
-            "grade_mod", here / "grader" / "grade.py")
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        return mod.NAMESAKE_BASELINE
-    except Exception:
-        return {}
+    mod = grade_mod()
+    return getattr(mod, "NAMESAKE_BASELINE", {}) if mod else {}
+
+
+def differs(field, actual, expected):
+    """Compare the way the grader does, so the labeller is never told a
+    field changed when it did not. The CRM returns amounts as strings
+    ("96000.00") while the baseline holds numbers (96000)."""
+    mod = grade_mod()
+    if mod is None:
+        return str(expected) != str(actual)
+    if field in getattr(mod, "NUMERIC_FIELDS", set()):
+        a, b = mod.to_number(actual), mod.to_number(expected)
+        if a is not None and b is not None:
+            return a != b
+    if field in getattr(mod, "DATE_FIELDS", set()) or field.endswith("_date"):
+        return mod.norm_date(actual) != mod.norm_date(expected)
+    return mod.normalize("" if actual is None else actual) != mod.normalize(expected)
 
 
 def show_deal(title, deal, compare=None):
@@ -155,7 +183,7 @@ def show_deal(title, deal, compare=None):
     for field in sorted(deal):
         value = deal[field]
         mark = ""
-        if compare and field in compare and str(compare[field]) != str(value):
+        if compare and field in compare and differs(field, value, compare[field]):
             mark = "   <-- differs from starting value %r" % (compare[field],)
         print("    %-16s %s%s" % (field, value, mark))
 
