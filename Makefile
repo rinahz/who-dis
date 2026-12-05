@@ -4,6 +4,7 @@ PY ?= python3
 
 tasks:
 	$(PY) generator/make_variants.py
+	$(PY) generator/validate_tasks.py
 
 test:
 	python grader/test_grader.py
