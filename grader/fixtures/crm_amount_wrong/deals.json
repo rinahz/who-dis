@@ -1,0 +1,26 @@
+[
+  {
+    "id": "RB-PMB-2401",
+    "account_id": "ACC-PMB-2401",
+    "name": "Pemberton Packaging Group - Renewal and Expansion",
+    "description": "Renewal plus expansion. New CFO Laura Whitcombe.",
+    "amount": 268500,
+    "probability": 60,
+    "close_date": "2027-06-15",
+    "next_step": "CFO briefing",
+    "next_step_date": "2027-04-19",
+    "stage": "Negotiation"
+  },
+  {
+    "id": "RB-PMB-2402",
+    "account_id": "ACC-PMB-2402",
+    "name": "Pemberton Health Partners - Revenue Cycle Platform",
+    "description": "Omaha physician group evaluating revenue cycle management.",
+    "amount": 96000,
+    "probability": 10,
+    "close_date": "2027-06-30",
+    "next_step": "Discovery call with Joel Hartigan",
+    "next_step_date": "2027-04-22",
+    "stage": "Discovery"
+  }
+]
