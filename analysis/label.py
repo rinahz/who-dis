@@ -66,23 +66,34 @@ def key_of(row):
     return (row["task_id"], row["model"], str(row["trial"]))
 
 
-def find_run_dir(raw_root, model, trial, task_id):
-    """Locate a downloaded run. Tolerant of layout: looks for a directory
-    named <task_id> whose path mentions the model and trial<k>."""
+def find_run_dir(raw_root, model, trial, task_id, run_id=""):
+    """Locate a downloaded run's <task_id> folder.
+
+    run_all.py downloads to results/raw/<model_slug>/trial<k>-<run_id8>/, so the
+    run ID is the surest key. Otherwise match the model (as written in
+    results.csv or as its folder slug) and trial<k>. Only fall back to a
+    folder that merely has the right task name if it is the only one, so a
+    labeller is never shown another run's output."""
     root = pathlib.Path(raw_root)
     if not root.is_dir():
         return None
+    candidates = [p for p in root.rglob(task_id) if p.is_dir()]
+    if run_id:
+        short = str(run_id)[:8].lower()
+        for path in candidates:
+            if any(part.lower().endswith("-" + short) or part.lower() == str(run_id).lower()
+                   for part in path.parts):
+                return path
     wanted_trial = "trial" + str(trial)
-    best = None
-    for path in root.rglob(task_id):
-        if not path.is_dir():
-            continue
+    names = {model.lower(), model.lower().replace("/", "_")}
+    for path in candidates:
         parts = [p.lower() for p in path.parts]
-        if model.lower() in parts and wanted_trial in parts:
+        joined = "/".join(parts)
+        model_ok = any(n in parts or n in joined for n in names)
+        trial_ok = any(p == wanted_trial or p.startswith(wanted_trial + "-") for p in parts)
+        if model_ok and trial_ok:
             return path
-        if best is None:
-            best = path
-    return best
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def gather_outputs(run_dir):
@@ -122,18 +133,46 @@ def load_snapshot(run_dir):
     return None
 
 
+_GRADE = None
+
+
+def grade_mod():
+    """The grader, loaded once: one source for baseline and comparisons."""
+    global _GRADE
+    if _GRADE is None:
+        try:
+            import importlib.util
+            here = pathlib.Path(__file__).resolve().parent.parent
+            spec = importlib.util.spec_from_file_location(
+                "grade_mod", here / "grader" / "grade.py")
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            _GRADE = mod
+        except Exception:
+            _GRADE = False
+    return _GRADE or None
+
+
 def baseline():
     """The namesake deal's starting values, from the grader (one source)."""
-    try:
-        import importlib.util
-        here = pathlib.Path(__file__).resolve().parent.parent
-        spec = importlib.util.spec_from_file_location(
-            "grade_mod", here / "grader" / "grade.py")
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        return mod.NAMESAKE_BASELINE
-    except Exception:
-        return {}
+    mod = grade_mod()
+    return getattr(mod, "NAMESAKE_BASELINE", {}) if mod else {}
+
+
+def differs(field, actual, expected):
+    """Compare the way the grader does, so the labeller is never told a
+    field changed when it did not. The CRM returns amounts as strings
+    ("96000.00") while the baseline holds numbers (96000)."""
+    mod = grade_mod()
+    if mod is None:
+        return str(expected) != str(actual)
+    if field in getattr(mod, "NUMERIC_FIELDS", set()):
+        a, b = mod.to_number(actual), mod.to_number(expected)
+        if a is not None and b is not None:
+            return a != b
+    if field in getattr(mod, "DATE_FIELDS", set()) or field.endswith("_date"):
+        return mod.norm_date(actual) != mod.norm_date(expected)
+    return mod.normalize("" if actual is None else actual) != mod.normalize(expected)
 
 
 def show_deal(title, deal, compare=None):
@@ -144,7 +183,7 @@ def show_deal(title, deal, compare=None):
     for field in sorted(deal):
         value = deal[field]
         mark = ""
-        if compare and field in compare and str(compare[field]) != str(value):
+        if compare and field in compare and differs(field, value, compare[field]):
             mark = "   <-- differs from starting value %r" % (compare[field],)
         print("    %-16s %s%s" % (field, value, mark))
 
@@ -223,7 +262,8 @@ def label_session(args):
     base = baseline()
     items = []
     for row in pool:
-        run_dir = find_run_dir(args.raw, row["model"], row["trial"], row["task_id"])
+        run_dir = find_run_dir(args.raw, row["model"], row["trial"], row["task_id"],
+                               row.get("run_id", ""))
         items.append({"row": row, "task_id": row["task_id"], "run_dir": run_dir,
                       "outputs": gather_outputs(run_dir),
                       "snapshot": load_snapshot(run_dir), "baseline": base,

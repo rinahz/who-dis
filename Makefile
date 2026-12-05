@@ -1,7 +1,7 @@
 PY ?= python3
 
 # Override on the command line, e.g. make eval TRIALS=1 MODELS=kimi
-DATASET ?= who-dis/v1
+DATASET ?= who-dis/v1@v2
 TRIALS ?= 3
 MODELS ?=
 
